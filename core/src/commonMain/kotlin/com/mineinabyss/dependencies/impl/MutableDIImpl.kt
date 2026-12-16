@@ -12,7 +12,6 @@ class MutableDIImpl(
     private val _injected = mutableMapOf<Pair<KType, String?>, InjectedValue<*>>()
     override val injected get() = _injected.map { it.key to it.value }
     private var closed = false
-    private val inaccessible = mutableSetOf<Pair<KType, String?>>()
 
     override fun <T> Put(type: Pair<KType, String?>, property: InjectedValue<T>): InjectedValue<T> {
         val existing = _injected[type]
@@ -25,7 +24,7 @@ class MutableDIImpl(
     }
 
     override fun <T> Get(type: Pair<KType, String?>): T? {
-        if (type in inaccessible) throw DIBindingException.of(type, null)
+        if ((this to type) in resolvingOnCurrentThread()) throw DIBindingException.of(type, null)
         return _injected[type]?.value as? T
     }
 
@@ -56,9 +55,11 @@ class MutableDIImpl(
         }
     }
 
+    // Tracked per thread so a type being resolved on one thread is not mistaken for recursion on another
     override fun setAccessible(type: Pair<KType, String?>, accessible: Boolean) {
-        if (accessible) inaccessible.remove(type)
-        else inaccessible.add(type)
+        val resolving = resolvingOnCurrentThread()
+        if (accessible) resolving.remove(this to type)
+        else resolving.add(this to type)
     }
 
     override fun addCloseable(closeable: AutoCloseable) {
